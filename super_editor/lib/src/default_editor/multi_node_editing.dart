@@ -111,11 +111,12 @@ class PasteStructuredContentEditorCommand extends EditCommand {
     } else {
       // We're pasting into the middle of a non-empty text node. We already know we can't combine
       // the pasted content with this node. Split the selected node before pasting.
-      final (splitUpstreamNodeId, splitDownstreamNodeId) = _splitPasteParagraph(
-          executor, currentNodeWithSelection.id, (pastePosition.nodePosition as TextNodePosition).offset);
-      upstreamNodeId = splitUpstreamNodeId;
+      final splitDownstreamNodeId = _splitPasteTextNode(
+        executor, document, currentNodeWithSelection, (pastePosition.nodePosition as TextNodePosition).offset,
+      );
+      upstreamNodeId = currentNodeWithSelection.id;
 
-      // Since we split a non-empty paragraph, we'll insert the caret at the start
+      // Since we split a non-empty text node, we'll insert the caret at the start
       // of the 2nd half of the split text.
       caretPositionAfterPaste = DocumentPosition(
         nodeId: splitDownstreamNodeId,
@@ -201,9 +202,8 @@ class PasteStructuredContentEditorCommand extends EditCommand {
     // Split the original node in two, around the caret.
     TextNode? downstreamSplitNode;
     if (pasteTextOffset < textNode.endPosition.offset) {
-      // The caret sits somewhere in the middle of an existing text node. Split the
-      // node at the caret so we can paste structured content in between.
-      final (_, downstreamSplitNodeId) = _splitPasteParagraph(executor, currentNodeWithSelection.id, pasteTextOffset);
+      // Split the existing text node at the caret so we can paste between its two halves.
+      final downstreamSplitNodeId = _splitPasteTextNode(executor, document, textNode, pasteTextOffset);
       downstreamSplitNode = document.getNodeById(downstreamSplitNodeId) as TextNode;
     }
 
@@ -316,22 +316,36 @@ class PasteStructuredContentEditorCommand extends EditCommand {
       ..executeCommand(ChangeComposingRegionCommand(null));
   }
 
-  (String upstreamNode, String downstreamNode) _splitPasteParagraph(
-    CommandExecutor executor,
-    String currentNodeWithSelectionId,
-    int pasteTextOffset,
-  ) {
+  String _splitPasteTextNode(CommandExecutor executor, MutableDocument document, TextNode node, int pasteTextOffset) {
     final newNodeId = Editor.createNodeId();
-    executor.executeCommand(
-      SplitParagraphCommand(
-        nodeId: currentNodeWithSelectionId,
-        splitPosition: TextPosition(offset: pasteTextOffset),
-        newNodeId: newNodeId,
-        replicateExistingMetadata: true,
-      ),
-    );
+    if (node is ParagraphNode) {
+      executor.executeCommand(
+        SplitParagraphCommand(
+          nodeId: node.id,
+          splitPosition: TextPosition(offset: pasteTextOffset),
+          newNodeId: newNodeId,
+          replicateExistingMetadata: true,
+        ),
+      );
+    } else {
+      // Lists and tasks are text nodes too. Keep their type and metadata on
+      // both sides so the paste can merge with compatible blocks.
+      document.replaceNodeById(node.id, node.copyTextNodeWith(text: node.text.copyText(0, pasteTextOffset)));
+      document.insertNodeAfter(
+        existingNodeId: node.id,
+        newNode: node.copyTextNodeWith(
+          id: newNodeId,
+          text: node.text.copyText(pasteTextOffset),
+          metadata: node.copyMetadata(),
+        ),
+      );
+      executor.logChanges([
+        DocumentEdit(NodeChangeEvent(node.id)),
+        DocumentEdit(NodeInsertedEvent(newNodeId, document.getNodeIndexById(newNodeId))),
+      ]);
+    }
 
-    return (currentNodeWithSelectionId, newNodeId);
+    return newNodeId;
   }
 
   bool _canMergeNodes(DocumentNode existingNode, DocumentNode newNode) {

@@ -5,6 +5,38 @@ import 'package:super_editor/super_editor.dart';
 void main() {
   group("Paste >", () {
     group("multi-node content >", () {
+      for (final includeParagraph in [false, true]) {
+        test("splits an indented list item for ${includeParagraph ? 'multiple blocks' : 'a non-text block'}", () {
+          final editor = createDefaultDocumentEditor(
+            document: MutableDocument(
+              nodes: [ListItemNode.ordered(id: "list", text: AttributedText("beforeafter"), indent: 1)],
+            ),
+          );
+          final paragraph = ParagraphNode(id: "paragraph", text: AttributedText("pasted"));
+
+          editor.execute([
+            PasteStructuredContentEditorRequest(
+              content: MutableDocument(nodes: [_table, if (includeParagraph) paragraph]),
+              pastePosition: const DocumentPosition(nodeId: "list", nodePosition: TextNodePosition(offset: 6)),
+            ),
+          ]);
+
+          expect(
+            editor.document,
+            documentEquivalentTo(
+              MutableDocument(
+                nodes: [
+                  ListItemNode.ordered(id: "list", text: AttributedText("before"), indent: 1),
+                  _table,
+                  if (includeParagraph) paragraph,
+                  ListItemNode.ordered(id: editor.document.last.id, text: AttributedText("after"), indent: 1),
+                ],
+              ),
+            ),
+          );
+        });
+      }
+
       test("paste single paragraph into empty paragraph", () {
         final editor = createDefaultDocumentEditor(
           document: MutableDocument(
