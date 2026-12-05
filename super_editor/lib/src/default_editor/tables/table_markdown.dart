@@ -423,6 +423,22 @@ class _MarkdownTableComponentState extends State<MarkdownTableComponent> {
     };
   }
 
+  /// Gives [SelectionArea] the localizations it requires when the host app has none.
+  ///
+  /// A host built on `package:flutter/material.dart` provides that library's
+  /// `MaterialLocalizations`, which is a different type from the one in
+  /// `package:material_ui`, so the lookup here would otherwise fail.
+  Widget _withMaterialLocalizations(Widget child) {
+    if (Localizations.of<MaterialLocalizations>(context, MaterialLocalizations) != null) {
+      return child;
+    }
+    return Localizations.override(
+      context: context,
+      delegates: const [DefaultMaterialLocalizations.delegate],
+      child: child,
+    );
+  }
+
   Widget _buildTableComponent({required Widget table}) {
     final component = BoxComponent(
       key: widget.componentKey,
@@ -433,7 +449,7 @@ class _MarkdownTableComponentState extends State<MarkdownTableComponent> {
     if (widget.viewModel.enableCellTextSelection) {
       return MouseRegion(
         cursor: SystemMouseCursors.text,
-        child: SelectionArea(child: component),
+        child: _withMaterialLocalizations(SelectionArea(child: component)),
       );
     }
 
