@@ -407,6 +407,7 @@ class AttributedTextMarkdownSerializer extends AttributionVisitor {
   late int _bufferCursor;
 
   String serialize(AttributedText attributedText) {
+    attributedText = _withoutEdgeWhitespaceInDelimitedStyles(attributedText);
     _fullText = attributedText.toPlainText();
     _buffer = StringBuffer();
     _bufferCursor = 0;
@@ -414,6 +415,60 @@ class AttributedTextMarkdownSerializer extends AttributionVisitor {
       attributedText.visitAttributions(this);
     }
     return _buffer.toString();
+  }
+
+  /// Styles whose markdown delimiters only open before a non-whitespace
+  /// character and only close after one.
+  static final _delimitedStyles = <Attribution>{
+    boldAttribution,
+    italicsAttribution,
+    strikethroughAttribution,
+    underlineAttribution,
+  };
+
+  static final _whitespace = RegExp(r'\s');
+
+  /// Returns [text] with each [_delimitedStyles] span shrunk to exclude the
+  /// whitespace at its edges, and dropped when it covers only whitespace.
+  ///
+  /// Markdown reads `** Bold**` as literal asterisks, so a bold run typed as
+  /// " Bold" must be written as ` **Bold**`.
+  static AttributedText _withoutEdgeWhitespaceInDelimitedStyles(AttributedText text) {
+    final plainText = text.toPlainText();
+    if (plainText.isEmpty) {
+      return text;
+    }
+
+    final spans = text.getAttributionSpansInRange(
+      attributionFilter: (_) => true,
+      range: SpanRange(0, plainText.length - 1),
+    );
+
+    var changed = false;
+    final markers = <SpanMarker>[];
+    for (final span in spans) {
+      var start = span.start;
+      var end = span.end;
+      if (_delimitedStyles.contains(span.attribution)) {
+        while (start <= end && _whitespace.hasMatch(plainText[start])) {
+          start += 1;
+        }
+        while (end >= start && _whitespace.hasMatch(plainText[end])) {
+          end -= 1;
+        }
+        if (start != span.start || end != span.end) {
+          changed = true;
+        }
+        if (start > end) {
+          continue;
+        }
+      }
+      markers
+        ..add(SpanMarker(attribution: span.attribution, offset: start, markerType: SpanMarkerType.start))
+        ..add(SpanMarker(attribution: span.attribution, offset: end, markerType: SpanMarkerType.end));
+    }
+
+    return changed ? text.replaceAttributions(AttributedSpans(attributions: markers)) : text;
   }
 
   @override
