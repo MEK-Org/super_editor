@@ -12,9 +12,11 @@ resolution: workspace
 dependencies:
   clock: ^1.1.2
   collection: ^1.18.0
+  cupertino_ui: ^1.1.7
   flutter:
     sdk: flutter
   follow_the_leader: ^0.5.2
+  material_ui: ^1.12.0
   overlord: ^0.4.2
   plugin_platform_interface: ^2.0.2
 
@@ -31,7 +33,8 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
-  pigeon: ^26.1.2
+  pigeon: ^29.0.7
+  # Hosted release, matching the other workspace packages (upstream pins a git ref).
   flutter_test_goldens: ^0.0.11
   flutter_test_runners: ^0.0.4
   flutter_test_robots: ^0.0.24
