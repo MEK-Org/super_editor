@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:attributed_text/attributed_text.dart';
 import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:super_editor/src/core/document.dart';
 import 'package:super_editor/src/core/styles.dart';
 import 'package:super_editor/src/default_editor/box_component.dart';
@@ -423,6 +423,22 @@ class _MarkdownTableComponentState extends State<MarkdownTableComponent> {
     };
   }
 
+  /// Gives [SelectionArea] the localizations it requires when the host app has none.
+  ///
+  /// A host built on `package:flutter/material.dart` provides that library's
+  /// `MaterialLocalizations`, which is a different type from the one in
+  /// `package:material_ui`, so the lookup here would otherwise fail.
+  Widget _withMaterialLocalizations(Widget child) {
+    if (Localizations.of<MaterialLocalizations>(context, MaterialLocalizations) != null) {
+      return child;
+    }
+    return Localizations.override(
+      context: context,
+      delegates: const [DefaultMaterialLocalizations.delegate],
+      child: child,
+    );
+  }
+
   Widget _buildTableComponent({required Widget table}) {
     final component = BoxComponent(
       key: widget.componentKey,
@@ -433,7 +449,7 @@ class _MarkdownTableComponentState extends State<MarkdownTableComponent> {
     if (widget.viewModel.enableCellTextSelection) {
       return MouseRegion(
         cursor: SystemMouseCursors.text,
-        child: SelectionArea(child: component),
+        child: _withMaterialLocalizations(SelectionArea(child: component)),
       );
     }
 

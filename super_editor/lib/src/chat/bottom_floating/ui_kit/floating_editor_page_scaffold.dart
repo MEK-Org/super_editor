@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -590,9 +590,14 @@ class _AboveKeyboardMessagePageElement<PanelType> extends RenderObjectElement {
         return;
       } else {
         // The panel is animating closed. We want to let it finish the animation.
+        final lastBuiltPanel = _lastBuiltPanel;
+        if (lastBuiltPanel == null) {
+          throw StateError('Expected a previously built panel while animating closed.');
+        }
+
         _keyboardPanel = updateChild(
           _keyboardPanel,
-          widget.keyboardPanelBuilder!(this, _lastBuiltPanel!),
+          widget.keyboardPanelBuilder!(this, lastBuiltPanel),
           _keyboardPanelSlot,
         );
         _waitingForPanelAnimationToCompleteBeforeRemoval = true;
@@ -807,9 +812,6 @@ class _AboveKeyboardMessagePageElement<PanelType> extends RenderObjectElement {
       if (_content != null) {
         visitor(_content!);
       }
-    } else {
-      print("NOT ALLOWING CHILD VISITATION!");
-      print("StackTrace:\n${StackTrace.current}");
     }
   }
 }
@@ -823,21 +825,15 @@ class _RenderAboveKeyboardPageScaffold<PanelType> extends RenderBox
     this._element,
     FloatingEditorPageController pageController, {
     required TickerProvider vsync,
-    required int viewId,
-    required double bottomSheetMinimumTopGap,
-    required double bottomSheetMinimumHeight,
-    required double bottomSheetCollapsedMaximumHeight,
-    required double mediaQueryBottomInsets,
-    required double mediaQueryBottomPadding,
+    required this._viewId,
+    required this._bottomSheetMinimumTopGap,
+    required this._bottomSheetMinimumHeight,
+    required this._bottomSheetCollapsedMaximumHeight,
+    required this._mediaQueryBottomInsets,
+    required this._mediaQueryBottomPadding,
     double fallbackKeyboardHeight = 350.0,
     this.onPanelClosedListener,
-  })  : _viewId = viewId,
-        _bottomSheetMinimumTopGap = bottomSheetMinimumTopGap,
-        _bottomSheetMinimumHeight = bottomSheetMinimumHeight,
-        _bottomSheetCollapsedMaximumHeight = bottomSheetCollapsedMaximumHeight,
-        _mediaQueryBottomInsets = mediaQueryBottomInsets,
-        _mediaQueryBottomPadding = mediaQueryBottomPadding,
-        _fallbackPanelHeight = fallbackKeyboardHeight {
+  })  : _fallbackPanelHeight = fallbackKeyboardHeight {
     _pageController = pageController..attach(this);
 
     SuperKeyboard.instance.mobileGeometry.addListener(_onKeyboardHeightChange);
@@ -977,8 +973,10 @@ class _RenderAboveKeyboardPageScaffold<PanelType> extends RenderBox
       _currentDesiredGlobalTopY = _pageController.desiredGlobalTopY;
 
       final pageGlobalBottom = localToGlobal(Offset(0, size.height)).dy;
-      _desiredDragHeight = pageGlobalBottom - max(_currentDesiredGlobalTopY!, _bottomSheetMinimumTopGap);
-      _expandedHeight = size.height - _bottomSheetMinimumTopGap;
+      // The sheet sits on top of the keyboard, or keyboard panel, so its height
+      // is measured from there, rather than from the bottom of the page.
+      _desiredDragHeight =
+          pageGlobalBottom - _keyboardOrPanelHeight - max(_currentDesiredGlobalTopY!, _bottomSheetMinimumTopGap);
 
       _velocityTracker.addPosition(
         _velocityStopwatch.elapsed,
@@ -1118,6 +1116,10 @@ class _RenderAboveKeyboardPageScaffold<PanelType> extends RenderBox
 
     return keyboardGeometry.keyboardHeight!;
   }
+
+  /// The height of whatever the bottom sheet sits on top of: the keyboard, a
+  /// keyboard panel, or the bottom view padding.
+  double get _keyboardOrPanelHeight => max(max(_panelHeight.value, _keyboardHeight), _mediaQueryBottomPadding);
 
   double _bestGuessMaxKeyboardHeight = 0.0;
 
@@ -1439,7 +1441,10 @@ class _RenderAboveKeyboardPageScaffold<PanelType> extends RenderBox
 
   void _onExpandCollapseTick(Duration elapsedTime) {
     final seconds = elapsedTime.inMilliseconds / 1000;
-    _animatedHeight = _simulation!.x(seconds).clamp(_bottomSheetMinimumHeight, _bottomSheetMaximumHeight);
+    _animatedHeight = _simulation!.x(seconds).clamp(
+          min<double>(_bottomSheetMinimumHeight, _bottomSheetMaximumHeight),
+          _bottomSheetMaximumHeight,
+        );
     _animatedVelocity = _simulation!.dx(seconds);
 
     if (_simulation!.isDone(seconds)) {
@@ -1605,7 +1610,14 @@ class _RenderAboveKeyboardPageScaffold<PanelType> extends RenderBox
     _runningLayout = true;
 
     size = constraints.biggest;
-    _bottomSheetMaximumHeight = max(size.height - _bottomSheetMinimumTopGap, 0);
+
+    // The sheet sits on top of the keyboard, or keyboard panel, so the space
+    // available to the sheet is whatever the keyboard leaves free, not the full
+    // height of this scaffold. The keyboard's height varies by device, and by user
+    // settings, so no fixed sheet height can stand in for this bound.
+    final keyboardOrPanelHeight = _keyboardOrPanelHeight;
+    _bottomSheetMaximumHeight = max(size.height - keyboardOrPanelHeight - _bottomSheetMinimumTopGap, 0);
+    _expandedHeight = _bottomSheetMaximumHeight;
 
     messagePageLayoutLog.info(
       "Measuring the bottom sheet's preview height",
@@ -1666,8 +1678,12 @@ class _RenderAboveKeyboardPageScaffold<PanelType> extends RenderBox
       }
 
       final minimumHeight = min(
+        min(
           _pageController.collapsedMode == MessagePageSheetCollapsedMode.preview ? _previewHeight : _intrinsicHeight,
-          _bottomSheetCollapsedMaximumHeight);
+          _bottomSheetCollapsedMaximumHeight,
+        ),
+        _bottomSheetMaximumHeight,
+      );
       final animatedHeight = _animatedHeight.clamp(minimumHeight, _bottomSheetMaximumHeight);
       _bottomSheet!.layout(
         bottomSheetConstraints.copyWith(
@@ -1682,7 +1698,7 @@ class _RenderAboveKeyboardPageScaffold<PanelType> extends RenderBox
       messagePageLayoutLog.info(
         ' - drag height: $_desiredDragHeight, minimized height: $minimizedHeight',
       );
-      final minimumHeight = min(minimizedHeight, _bottomSheetCollapsedMaximumHeight);
+      final minimumHeight = min(min(minimizedHeight, _bottomSheetCollapsedMaximumHeight), _bottomSheetMaximumHeight);
       final strictHeight = _desiredDragHeight!.clamp(minimumHeight, _bottomSheetMaximumHeight);
 
       messagePageLayoutLog.info(' - bounded drag height: $strictHeight');
@@ -1715,13 +1731,11 @@ class _RenderAboveKeyboardPageScaffold<PanelType> extends RenderBox
         // bottomSheetConstraints,
         bottomSheetConstraints.copyWith(
           minHeight: 0,
-          maxHeight: _bottomSheetCollapsedMaximumHeight,
+          maxHeight: min(_bottomSheetCollapsedMaximumHeight, _bottomSheetMaximumHeight),
         ),
         parentUsesSize: true,
       );
     }
-
-    final keyboardOrPanelHeight = max(max(_panelHeight.value, _keyboardHeight), _mediaQueryBottomPadding);
 
     (_bottomSheet!.parentData! as BoxParentData).offset =
         Offset(0, size.height - _bottomSheet!.size.height - keyboardOrPanelHeight);
@@ -1786,7 +1800,7 @@ class _RenderAboveKeyboardPageScaffold<PanelType> extends RenderBox
     );
 
     final boundedIntrinsicHeight = bottomSheetHeight.clamp(
-      _bottomSheetMinimumHeight,
+      min<double>(_bottomSheetMinimumHeight, _bottomSheetMaximumHeight),
       _bottomSheetMaximumHeight,
     );
     messagePageLayoutLog.info(
@@ -1854,10 +1868,10 @@ class _RenderAboveKeyboardPageScaffold<PanelType> extends RenderBox
   void applyPaintTransform(RenderBox child, Matrix4 transform) {
     if (child == _bottomSheet) {
       final offset = (_bottomSheet!.parentData as BoxParentData).offset;
-      transform.translate(offset.dx, offset.dy);
+      transform.translateByDouble(offset.dx, offset.dy, 0.0, 1.0);
     } else if (child == _keyboardPanel) {
       final offset = (_keyboardPanel!.parentData as BoxParentData).offset;
-      transform.translate(offset.dx, offset.dy);
+      transform.translateByDouble(offset.dx, offset.dy, 0.0, 1.0);
     }
   }
 
