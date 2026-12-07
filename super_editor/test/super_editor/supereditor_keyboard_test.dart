@@ -315,6 +315,77 @@ void main() {
       );
     });
 
+    group('on web with an expanded selection', () {
+      // Flutter web gives the browser's text input only the start and end of the
+      // selection, not which end is the extent. These tests make sure SHIFT + LEFT/RIGHT
+      // moves the extent by one character and keeps the base fixed, instead of handing
+      // the key to the browser, which may move either end (glass_goals#536).
+      //
+      // Each plain SHIFT + LEFT/RIGHT press is preceded by _stopSimulatedMacSelectors(), so
+      // that on Mac web an unhandled key reaches nothing, as it would in a browser.
+
+      testWidgetsOnWebDesktop("SHIFT + LEFT_ARROW moves the extent of a downstream selection upstream", (tester) async {
+        final nodeId = await _pumpCowJumpedWithSelection(tester, from: 4, to: 19); // "cow jumped over"
+
+        await _stopSimulatedMacSelectors();
+        await tester.pressShiftLeftArrow();
+
+        // "cow jumped ove": the extent moved left by one character, the base stayed.
+        expect(SuperEditorInspector.findDocumentSelection(), _selectionInParagraph(nodeId, from: 4, to: 18));
+      });
+
+      testWidgetsOnWebDesktop("SHIFT + RIGHT_ARROW moves the extent of an upstream selection downstream", (tester) async {
+        final nodeId = await _pumpCowJumpedWithSelection(tester, from: 14, to: 4); // "cow jumped", extent before "cow"
+
+        await _stopSimulatedMacSelectors();
+        await tester.pressShiftRightArrow();
+
+        // "ow jumped": the extent moved right by one character, the base stayed.
+        expect(SuperEditorInspector.findDocumentSelection(), _selectionInParagraph(nodeId, from: 14, to: 5));
+      });
+
+      testWidgetsOnWebDesktop("SHIFT + RIGHT_ARROW moves the extent of a downstream selection downstream", (tester) async {
+        final nodeId = await _pumpCowJumpedWithSelection(tester, from: 4, to: 8); // "cow "
+
+        await _stopSimulatedMacSelectors();
+        await tester.pressShiftRightArrow();
+
+        expect(SuperEditorInspector.findDocumentSelection(), _selectionInParagraph(nodeId, from: 4, to: 9));
+      });
+
+      testWidgetsOnMacWeb("switching from word to character selection moves only the extent (illustrated motion)",
+          (tester) async {
+        final nodeId = await _pumpCowJumpedWithSelection(tester, from: 4, to: 4);
+
+        await tester.pressShiftAltRightArrow();
+        await tester.pressShiftAltRightArrow();
+        expect(SuperEditorInspector.findDocumentSelection(), _selectionInParagraph(nodeId, from: 4, to: 14));
+
+        await tester.pressShiftAltRightArrow();
+        expect(SuperEditorInspector.findDocumentSelection(), _selectionInParagraph(nodeId, from: 4, to: 19));
+
+        await _stopSimulatedMacSelectors();
+        await tester.pressShiftLeftArrow();
+        expect(SuperEditorInspector.findDocumentSelection(), _selectionInParagraph(nodeId, from: 4, to: 18));
+      });
+
+      testWidgetsOnMacWeb("switching from word to character selection moves only the extent (reported keys)",
+          (tester) async {
+        final nodeId = await _pumpCowJumpedWithSelection(tester, from: 4, to: 4);
+
+        await tester.pressShiftAltRightArrow();
+        await tester.pressShiftAltRightArrow();
+        expect(SuperEditorInspector.findDocumentSelection(), _selectionInParagraph(nodeId, from: 4, to: 14));
+
+        await tester.pressShiftAltLeftArrow();
+        expect(SuperEditorInspector.findDocumentSelection(), _selectionInParagraph(nodeId, from: 4, to: 8));
+
+        await _stopSimulatedMacSelectors();
+        await tester.pressShiftRightArrow();
+        expect(SuperEditorInspector.findDocumentSelection(), _selectionInParagraph(nodeId, from: 4, to: 9));
+      });
+    });
+
     testAllInputsOnAllPlatforms('does nothing without primary focus', (
       tester, {
       required TextInputSource inputSource,
@@ -887,6 +958,53 @@ Future<String> _pumpSingleLineWithCaret(
   final nodeId = testContext.findEditContext().document.first.id;
 
   await tester.placeCaretInParagraph(nodeId, offset);
+
+  return nodeId;
+}
+
+/// Stops flutter_test from answering an unhandled key with simulated macOS selectors.
+///
+/// When the target platform is macOS, flutter_test's `TestTextInput` answers every key
+/// the app doesn't handle with the selectors a native macOS text view would send, e.g.,
+/// `moveLeftAndModifySelection` for SHIFT + LEFT_ARROW. A browser on a Mac sends no
+/// selectors, so in a Mac web test those selectors would move the selection for a key
+/// that the editor hands to the browser, and the test would pass no matter what the
+/// editor does with the key.
+///
+/// Hiding the test text input drops its macOS key handler. `SuperEditor` shows the IME
+/// again whenever the selection changes, which brings the handler back, so call this
+/// right before each key that should take the browser's path.
+Future<void> _stopSimulatedMacSelectors() async {
+  await SystemChannels.textInput.invokeMethod("TextInput.hide");
+}
+
+/// Pumps an IME-driven editor with "The cow jumped over the moon." and selects
+/// from [from] (base) to [to] (extent).
+Future<String> _pumpCowJumpedWithSelection(
+  WidgetTester tester, {
+  required int from,
+  required int to,
+}) async {
+  final testContext = await tester //
+      .createDocument()
+      .fromMarkdown("The cow jumped over the moon.")
+      .withInputSource(TextInputSource.ime)
+      .pump();
+
+  final nodeId = testContext.findEditContext().document.first.id;
+
+  await tester.placeCaretInParagraph(nodeId, from);
+  if (to != from) {
+    testContext.findEditContext().editor.execute([
+      ChangeSelectionRequest(
+        _selectionInParagraph(nodeId, from: from, to: to),
+        SelectionChangeType.expandSelection,
+        SelectionReason.userInteraction,
+      ),
+    ]);
+    await tester.pump();
+  }
+  expect(SuperEditorInspector.findDocumentSelection(), _selectionInParagraph(nodeId, from: from, to: to));
 
   return nodeId;
 }
