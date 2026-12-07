@@ -4,9 +4,12 @@ import 'package:characters/characters.dart';
 // Unicode graphemes with a General_Category value in:
 // - Punctuation (P), such as ".", "-", and "。"
 // - Separator (Z), such as " " (space), and "　" (ideographic space)
+// or that is whitespace (\s), such as a line break "\n" or a tab, which are
+// control characters (Cc) rather than separators. The `+` lets the two-code-point
+// CRLF grapheme match.
 // See http://www.unicode.org/reports/tr44/#GC_Values_Table for details on
 // on the Unicode General_Category property.
-final _separatorRegex = RegExp(r'^[\p{Z}\p{P}]$', unicode: true);
+final _separatorRegex = RegExp(r'^[\p{Z}\p{P}\s]+$', unicode: true);
 
 extension CharacterMovement on String {
   /// Returns the code point index of the character that sits
