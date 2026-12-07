@@ -638,6 +638,19 @@ ExecutionInstruction doNothingWithLeftRightArrowKeysAtMiddleOfTextOnWeb({
     return ExecutionInstruction.continueExecution;
   }
 
+  if (HardwareKeyboard.instance.isShiftPressed &&
+      !HardwareKeyboard.instance.isAltPressed &&
+      !HardwareKeyboard.instance.isControlPressed &&
+      !HardwareKeyboard.instance.isMetaPressed &&
+      editContext.composer.selection?.isCollapsed == false) {
+    // SHIFT + LEFT/RIGHT on an expanded selection. Flutter web gives the browser's
+    // text input only the start and end of the selection, without its direction, so
+    // the browser can't tell which end is the extent. Left to the browser, the key can
+    // move the base instead, e.g., the start of the selection on macOS. Let
+    // moveLeftAndRightWithArrowKeys move the extent by one character instead.
+    return ExecutionInstruction.continueExecution;
+  }
+
   // On web, pressing left or right arrow keys generates non-text deltas.
   // We handle those deltas to change the selection. However, if the caret sits at the beginning
   // or end of a node, pressing these arrow keys doesn't generate any deltas.
