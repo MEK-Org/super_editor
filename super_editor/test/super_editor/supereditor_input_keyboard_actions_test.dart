@@ -92,6 +92,106 @@ void main() {
             );
           });
 
+          testWidgetsOnApple('beginning of the first word after a line break with ALT + LEFT ARROW', (tester) async {
+            // "The cow jumped\nover the moon" with the caret at "over| the moon".
+            await _pumpLineBreakTestSetup(tester);
+            await tester.placeCaretInParagraph("1", 19);
+
+            await tester.pressAltLeftArrow();
+
+            // Ensure that the caret moved to "|over", not to "|jumped" on the previous line.
+            expect(
+              SuperEditorInspector.findDocumentSelection(),
+              selectionEquivalentTo(
+                const DocumentSelection.collapsed(
+                  position: DocumentPosition(
+                    nodeId: "1",
+                    nodePosition: TextNodePosition(offset: 15),
+                  ),
+                ),
+              ),
+            );
+
+            await tester.pressAltLeftArrow();
+
+            // Ensure that the next press crosses the line break to "|jumped".
+            expect(
+              SuperEditorInspector.findDocumentSelection(),
+              selectionEquivalentTo(
+                const DocumentSelection.collapsed(
+                  position: DocumentPosition(
+                    nodeId: "1",
+                    nodePosition: TextNodePosition(offset: 8),
+                  ),
+                ),
+              ),
+            );
+          });
+
+          testWidgetsOnApple('end of the last word before a line break with ALT + RIGHT ARROW', (tester) async {
+            // "The cow jumped\nover the moon" with the caret at "The cow |jumped".
+            await _pumpLineBreakTestSetup(tester);
+            await tester.placeCaretInParagraph("1", 8);
+
+            await tester.pressAltRightArrow();
+
+            // Ensure that the caret moved to "jumped|", not to "over|" on the next line.
+            expect(
+              SuperEditorInspector.findDocumentSelection(),
+              selectionEquivalentTo(
+                const DocumentSelection.collapsed(
+                  position: DocumentPosition(
+                    nodeId: "1",
+                    nodePosition: TextNodePosition(offset: 14),
+                  ),
+                ),
+              ),
+            );
+          });
+
+          testWidgetsOnApple('beginning of the first word on a wrapped line with ALT + LEFT ARROW', (tester) async {
+            // "The cow jumped over the moon" laid out narrow enough to wrap
+            // before "over", with the caret at "over| the moon".
+            await tester //
+                .createDocument()
+                .withCustomContent(
+                  MutableDocument(
+                    nodes: [
+                      ParagraphNode(
+                        id: '1',
+                        text: AttributedText('The cow jumped over the moon'),
+                      ),
+                    ],
+                  ),
+                )
+                .withEditorSize(const Size(160, 400))
+                .pump();
+
+            // Ensure that "over" starts a visual line, with no line break in the text.
+            final component = SuperEditorInspector.findDocumentLayout().getComponentByNodeId("1");
+            final textLayout =
+                ((component is ProxyDocumentComponent ? component.childDocumentComponent : component) as TextComponentState)
+                    .textLayout;
+            expect(textLayout.getPositionAtStartOfLine(const TextPosition(offset: 17)).offset, 15);
+
+            await tester.placeCaretInParagraph("1", 19);
+
+            await tester.pressAltLeftArrow();
+
+            // Ensure that the caret moved to "|over".
+            expect(
+              SuperEditorInspector.findDocumentSelection(),
+              selectionEquivalentTo(
+                const DocumentSelection.collapsed(
+                  position: DocumentPosition(
+                    nodeId: "1",
+                    nodePosition: TextNodePosition(offset: 15),
+                  ),
+                ),
+              ),
+            );
+          });
+
           testWidgetsOnApple('beginning of paragraph with OPTION + UP ARROW', (tester) async {
             await _pumpTwoParagraphsTestApp(
               tester,
@@ -2779,3 +2879,21 @@ typedef _PumpEditorWidget = Future<TestDocumentContext> Function(
   WidgetTester tester,
   TextInputSource textInputSource,
 );
+
+/// Pumps a single paragraph, "The cow jumped\nover the moon", whose two lines
+/// are separated by an explicit line break at offset 14.
+Future<void> _pumpLineBreakTestSetup(WidgetTester tester) async {
+  await tester //
+      .createDocument()
+      .withCustomContent(
+        MutableDocument(
+          nodes: [
+            ParagraphNode(
+              id: '1',
+              text: AttributedText('The cow jumped\nover the moon'),
+            ),
+          ],
+        ),
+      )
+      .pump();
+}

@@ -163,5 +163,39 @@ void main() {
         });
       });
     });
+
+    group("across a line break", () {
+      // "The cow jumped\nover the moon": "jumped" is 8..14, the break is 14,
+      // and "over" is 15..19.
+      const text = "The cow jumped\nover the moon";
+
+      test("upstream stops at the start of the first word on the line", () {
+        expect(text.moveOffsetUpstreamByWord(19), 15);
+        expect(text.moveOffsetUpstreamByWord(17), 15);
+      });
+
+      test("upstream from the start of a line skips the break into the previous word", () {
+        expect(text.moveOffsetUpstreamByWord(15), 8);
+        expect(text.moveOffsetUpstreamByWord(14), 8);
+      });
+
+      test("downstream stops at the end of the last word on the line", () {
+        expect(text.moveOffsetDownstreamByWord(8), 14);
+        expect(text.moveOffsetDownstreamByWord(11), 14);
+      });
+
+      test("downstream from the end of a line skips the break into the next word", () {
+        expect(text.moveOffsetDownstreamByWord(14), 19);
+        expect(text.moveOffsetDownstreamByWord(15), 19);
+      });
+
+      test("treats CRLF and tab as separators", () {
+        // "jumped\r\nover": the CRLF is one grapheme cluster at 6..8.
+        expect("jumped\r\nover".moveOffsetUpstreamByWord(12), 8);
+        expect("jumped\r\nover".moveOffsetDownstreamByWord(0), 6);
+        expect("jumped\tover".moveOffsetUpstreamByWord(11), 7);
+        expect("jumped\tover".moveOffsetDownstreamByWord(0), 6);
+      });
+    });
   });
 }
