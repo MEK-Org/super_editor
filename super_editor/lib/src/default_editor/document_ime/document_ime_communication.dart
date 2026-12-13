@@ -39,7 +39,7 @@ class DocumentImeInputClient extends TextInputConnectionDecorator with TextInput
     imeConnection.addListener(_onImeConnectionChange);
 
     if (attached) {
-      _sendDocumentToIme();
+      _initializeImeValue();
     }
   }
 
@@ -111,8 +111,26 @@ class DocumentImeInputClient extends TextInputConnectionDecorator with TextInput
       _currentTextEditingValue = const TextEditingValue();
       _platformTextEditingValue = const TextEditingValue();
 
-      _sendDocumentToIme();
+      _initializeImeValue();
     }
+  }
+
+  /// The IME value while the document has no selection, i.e., there's nothing to edit.
+  static const _noSelectionImeValue = TextEditingValue(selection: TextSelection.collapsed(offset: 0));
+
+  /// Sends an initial value to a newly attached IME connection.
+  ///
+  /// The platform needs an editing state even when there's no document selection,
+  /// such as when a widget within the editor's focus subtree takes focus. For example,
+  /// Flutter web reads the previous editing state on its next DOM `input` or
+  /// `selectionchange` event, and throws when the connection never received one.
+  void _initializeImeValue() {
+    if (textDeltasDocumentEditor.selection.value == null) {
+      setEditingState(_noSelectionImeValue);
+      return;
+    }
+
+    _sendDocumentToIme();
   }
 
   /// Override on [TextInputConnection] base class.
@@ -207,6 +225,15 @@ class DocumentImeInputClient extends TextInputConnectionDecorator with TextInput
   @override
   void updateEditingValueWithDeltas(List<TextEditingDelta> textEditingDeltas) {
     if (textEditingDeltas.isEmpty) {
+      return;
+    }
+
+    if (textDeltasDocumentEditor.selection.value == null) {
+      // There's no selection, which means there's nothing to edit. Reset the IME
+      // to its empty value, in case the platform changed it.
+      editorImeLog.fine("Ignoring IME deltas because there's no document selection: $textEditingDeltas");
+      _platformTextEditingValue = const TextEditingValue();
+      setEditingState(_noSelectionImeValue);
       return;
     }
 
