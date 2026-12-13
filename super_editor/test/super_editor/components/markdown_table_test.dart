@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_test_runners/flutter_test_runners.dart';
 import 'package:super_editor/super_editor.dart';
 import 'package:super_editor/super_editor_test.dart';
+import 'package:super_text_layout/super_text_layout.dart';
 
 void main() {
   group('SuperEditor > Markdown Table >', () {
@@ -64,6 +65,81 @@ void main() {
 
       expect(clipboard!['text'], 'Header 1Header 2Cell 1Cell 2Cell 3Cell 4');
     });
+
+    testWidgetsOnAllPlatforms(
+      'measures inline widgets in adaptive cells by their preferred size',
+      (tester) async {
+        await tester //
+            .createDocument()
+            .withCustomContent(
+              MutableDocument(
+                nodes: [
+                  TableBlockNode(
+                    id: 'table',
+                    cells: [
+                      [
+                        TextNode(id: 'h1', text: AttributedText('A')),
+                        TextNode(id: 'h2', text: AttributedText('B')),
+                      ],
+                      [
+                        TextNode(
+                          id: 'c1',
+                          text: AttributedText(
+                            'C',
+                            null,
+                            {0: const _InlineChip()},
+                          ),
+                        ),
+                        TextNode(id: 'c2', text: AttributedText('D')),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            )
+            .useStylesheet(
+              defaultStylesheet.copyWith(
+                inlineWidgetBuilders: [
+                  (context, style, placeholder) => placeholder is _InlineChip
+                      ? const PreferredSize(
+                          preferredSize: Size(120, 10),
+                          child: SizedBox(
+                            key: _chipKey,
+                            width: 120,
+                            height: 10,
+                          ),
+                        )
+                      : null,
+                  ...defaultStylesheet.inlineWidgetBuilders,
+                ],
+              ),
+            )
+            .withAddedComponents([
+              const MarkdownTableComponentBuilder(
+                fit: TableComponentFit.adaptive,
+              ),
+            ]) //
+            .pump();
+
+        // Measuring cell text must not fail on the inline widget, and the
+        // widget must be drawn in its cell.
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(_chipKey), findsOneWidget);
+
+        // The chip's column is wider than its neighbour by the chip's
+        // preferred width, so the chip and its text share one line and the
+        // cell is no taller than the header cell above it.
+        final cells = find.byType(SuperText);
+        expect(
+          tester.getSize(cells.at(2)).width - tester.getSize(cells.at(3)).width,
+          moreOrLessEquals(120, epsilon: 1),
+        );
+        expect(
+          tester.getSize(cells.at(2)).height,
+          tester.getSize(cells.at(0)).height,
+        );
+      },
+    );
 
     group('gestures >', () {
       testWidgetsOnAllPlatforms(
@@ -177,4 +253,10 @@ Future<void> _pumpTestApp(
         ),
       ]) //
       .pump();
+}
+
+const _chipKey = ValueKey('inline-chip');
+
+class _InlineChip {
+  const _InlineChip();
 }

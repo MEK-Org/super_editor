@@ -536,15 +536,24 @@ class _MarkdownTableComponentState extends State<MarkdownTableComponent> {
     for (final row in widget.viewModel.cells) {
       for (var index = 0; index < columnCount; index += 1) {
         final cell = row[index];
+        final text = cell.text.computeInlineSpan(
+          context,
+          cell.textStyleBuilder,
+          widget.viewModel.inlineWidgetBuilders,
+        );
         final painter = TextPainter(
-          text: cell.text.computeInlineSpan(
-            context,
-            cell.textStyleBuilder,
-            widget.viewModel.inlineWidgetBuilders,
-          ),
+          text: text,
           textDirection: textDirection,
           textScaler: textScaler,
-        )..layout();
+        );
+        // A TextPainter cannot lay out a WidgetSpan without its dimensions.
+        // Inline widgets are not built yet, so each is measured by its
+        // PreferredSizeWidget.preferredSize, or as empty.
+        final placeholders = _placeholderDimensions(text);
+        if (placeholders.isNotEmpty) {
+          painter.setPlaceholderDimensions(placeholders);
+        }
+        painter.layout();
         widths[index] = math.max(
           widths[index],
           painter.width.ceilToDouble() + cell.padding.horizontal,
@@ -554,6 +563,24 @@ class _MarkdownTableComponentState extends State<MarkdownTableComponent> {
     }
 
     return widths;
+  }
+
+  List<PlaceholderDimensions> _placeholderDimensions(InlineSpan text) {
+    final dimensions = <PlaceholderDimensions>[];
+    text.visitChildren((span) {
+      if (span is WidgetSpan) {
+        final child = span.child;
+        dimensions.add(
+          PlaceholderDimensions(
+            size: child is PreferredSizeWidget ? child.preferredSize : Size.zero,
+            alignment: span.alignment,
+            baseline: span.baseline,
+          ),
+        );
+      }
+      return true;
+    });
+    return dimensions;
   }
 
   double _verticalBorderWidth(TableBorder? border, int columnCount) {
