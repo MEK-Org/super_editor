@@ -62,6 +62,74 @@ void main() {
       _expectInitialEditingStateAfterAttach(tester);
     });
 
+    testWidgetsOnAllPlatforms(
+      'hands descendant focus off to document editing',
+      (tester) async {
+        final editorFocusNode = FocusNode(debugLabel: 'editor');
+        final descendantFocusNode = FocusNode(debugLabel: 'descendant');
+        addTearDown(editorFocusNode.dispose);
+        addTearDown(descendantFocusNode.dispose);
+        final document = MutableDocument(
+          nodes: [ParagraphNode(id: '1', text: AttributedText('hello world'))],
+        );
+
+        final context = await tester
+            .createDocument()
+            .withCustomContent(document)
+            .withInputSource(TextInputSource.ime)
+            .withSelectionPolicies(
+              const SuperEditorSelectionPolicies(
+                placeCaretAtEndOfDocumentOnGainFocus: false,
+              ),
+            )
+            .withFocusNode(editorFocusNode)
+            .withCustomWidgetTreeBuilder(
+              (superEditor) => _wrapWithDescendantFocus(
+                superEditor,
+                editorFocusNode,
+                descendantFocusNode,
+              ),
+            )
+            .pump();
+        descendantFocusNode.requestFocus();
+        await tester.pumpAndSettle();
+        expect(context.findEditContext().composer.selection, isNull);
+        _expectInitialEditingStateAfterAttach(tester);
+
+        tester.testTextInput.log.clear();
+        await tester.placeCaretInParagraph('1', 5);
+        final states = tester.testTextInput.log
+            .where((call) => call.method == 'TextInput.setEditingState')
+            .toList();
+        expect(
+          states,
+          isNotEmpty,
+          reason: 'the selected document must be serialized to the IME',
+        );
+        final state = states.last.arguments as Map;
+        final serializedText = state['text'] as String;
+        final offset = state['selectionExtent'] as int;
+        expect(serializedText, contains('hello world'));
+        expect(state['selectionBase'], offset);
+        expect(serializedText.substring(offset), startsWith(' world'));
+
+        await tester.ime.sendDeltas([
+          TextEditingDeltaInsertion(
+            oldText: serializedText,
+            textInserted: '!',
+            insertionOffset: offset,
+            selection: TextSelection.collapsed(offset: offset + 1),
+            composing: TextRange.empty,
+          ),
+        ], getter: imeClientGetter);
+        expect(tester.takeException(), isNull);
+        expect(
+          (document.first as ParagraphNode).text.toPlainText(),
+          'hello! world',
+        );
+      },
+    );
+
     testWidgetsOnAllPlatforms('ignores platform deltas and resyncs the IME', (tester) async {
       final editorFocusNode = FocusNode(debugLabel: 'editor');
       final descendantFocusNode = FocusNode(debugLabel: 'descendant');
